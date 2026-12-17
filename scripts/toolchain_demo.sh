@@ -16,7 +16,8 @@
 ## How each kind of item is hidden (the list is in toolchain_demo_items.txt):
 ##   folder   moved into ~/.toolchain-demo/folders (opencs/pages is kept there as
 ##            opencs_pages, so it fails the check too), moved back on restore. If you
-##            cloned a new one during the demo, it is kept as <name>-demo-<time>.
+##            cloned a new one during the demo, restore deletes it, unless it has
+##            uncommitted or unpushed changes; then it is kept as <name>-demo-<time>.
 ##   command  a stub in ~/.toolchain-demo/bin says "<name>: command not found". A
 ##            marked block in your shell startup file puts that folder first on PATH.
 ##   git      the global value is saved, then unset, and set back on restore.
@@ -265,15 +266,52 @@ hide_git_setting() {
 
 # ---------- restore one item ----------
 
+# True when a folder holds work that is saved nowhere else, so deleting it
+# would lose something: it is not a git checkout of its own (we cannot tell),
+# or it has uncommitted changes, commits no remote has, or a stash.
+# Any git error counts as unsaved work, so a folder is only deleted when git
+# has positively said it is clean.
+has_unsaved_work() {
+    local folder="$1" top changes unpushed
+    top="$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null)" || return 0
+    if [ "$top" != "$(cd -- "$folder" && pwd -P)" ]; then
+        return 0   # not a checkout of its own
+    fi
+    changes="$(git -C "$folder" status --porcelain 2>/dev/null)" || return 0
+    if [ -n "$changes" ]; then
+        return 0   # uncommitted changes (ignored files such as _site do not count)
+    fi
+    unpushed="$(git -C "$folder" log --branches --not --remotes --oneline 2>/dev/null)" || return 0
+    if [ -n "$unpushed" ]; then
+        return 0   # commits that were never pushed
+    fi
+    if git -C "$folder" rev-parse --quiet --verify refs/stash >/dev/null; then
+        return 0   # a stash
+    fi
+    return 1
+}
+
+# The folder at $1 was made during the demo (the presenter's live clone).
+# Delete it so clones do not pile up demo after demo; keep it aside only when
+# it holds work that is saved nowhere else.
+remove_demo_clone() {
+    local target="$1" aside
+    if has_unsaved_work "$target"; then
+        aside="$target-demo-$(date +%Y%m%d%H%M%S)"
+        say "keep the clone made during the demo as $aside (it has changes that are not pushed)"
+        [ "$DRY_RUN" = true ] || mv -- "$target" "$aside"
+    else
+        say "delete the clone made during the demo (nothing in it is unsaved)"
+        [ "$DRY_RUN" = true ] || rm -rf -- "$target"
+    fi
+}
+
 restore_folder() {
-    local relative="$1" target="$HOME/$1" stored aside
+    local relative="$1" target="$HOME/$1" stored
     stored="$(stored_folder "$1")"
     [ -d "$stored" ] || return 0
     if [ -e "$target" ]; then
-        # The demo made a new clone here; keep it instead of deleting it.
-        aside="$target-demo-$(date +%Y%m%d%H%M%S)"
-        say "keep the clone made during the demo as $aside"
-        [ "$DRY_RUN" = true ] || mv -- "$target" "$aside"
+        remove_demo_clone "$target"
     fi
     say "move your original ~/$relative back"
     [ "$DRY_RUN" = true ] && return 0
