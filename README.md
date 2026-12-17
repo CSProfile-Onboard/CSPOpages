@@ -20,6 +20,13 @@ Exchange of information from this repository to you personal GitHub Pages can be
 
 ---
 
+## Game runner level selector
+
+When including `runners/game.html` directly, pass `hide_level_select="true"`
+to omit the level selector, or `hide_engine_select="true"` to hide the engine
+selector. Both are shown by default. Hiding a selector does not prevent game
+code from changing levels.
+
 ## Progressive runner dependencies
 
 Code, pseudocode, UI/HTML, and editable game runners can carry saved code between
@@ -166,10 +173,16 @@ git merge upstream/main --allow-unrelated-histories -X theirs # destructive reso
 # resolve conflicts, for instance VSCode will have them in Version Control secton with Continue button 
 ```
 
-#### Windows WSL and/or Ubuntu or Kali Users
+#### Windows WSL and/or Ubuntu, Kali, or Mint Users
 
-- Execute the script: `./scripts/activate_ubuntu.sh` or `./scripts/activate_kali.sh`
+- Execute the script: `./scripts/activate_ubuntu.sh`
 - Then run `./scripts/verifyTools.sh` to confirm your setup.
+
+On Ubuntu, the setup script refreshes APT's package index and installs
+`libssl-dev` and `pkg-config` before building Ruby gems. If an OpenSSL gem
+install fails on an existing setup, update the checkout, rerun
+`./scripts/activate_ubuntu.sh`, and then rerun `./scripts/venv.sh`. If it
+still fails, inspect the `gem_make.out` path printed by Bundler.
 
 #### macOS Users
 
@@ -344,6 +357,18 @@ Fast Build
   make dev
   ```
 
+For a local Website-themed preview, use `make website`. It uses the same Pages
+development server and watchers, adds the `website`-tagged projects and the
+OCS-in-a-Kit preview helper to the normal dev projects, and displays the
+Website home and About example. The preview menu is Index, Topics, About and
+Login, and the home shows GameBuilder and UI Builder cards. It still
+contains Pages content and backend integrations; it is not the isolated
+Website repository. Stop it with `make stop`.
+
+For a Business-themed preview, use `make business`. It adds the `business`-tagged
+projects to the normal dev set and enables Spring, Messages and the Business hub.
+Like `make website`, it is a Pages preview rather than an isolated derivative.
+
 For easier build failure logging, run:
 
 ```bash
@@ -422,8 +447,10 @@ The shared reader uses the original permalink with Course/Topics query context;
 titles, source front matter and canonical submission identity stay unchanged.
 
 `make dev` now retains generated output and performs one incremental build of
-the selected projects instead of cleaning and converting them twice. Use
-`make clean` explicitly when a fresh start is needed. Generated project Makefiles
+the selected projects instead of cleaning and converting them twice. It also
+publishes the documentation of registered systems with an `ARCHITECTURE.md`,
+including systems not built in dev, so their architecture appears in Topics.
+Use `make clean` explicitly when a fresh start is needed. Generated project Makefiles
 are refreshed by registered builds or `make generate-makefiles`, while tracked
 overrides are preserved. After changing the pipeline, restart existing watchers
 so they use the new recipes.

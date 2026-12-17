@@ -10,12 +10,13 @@ Projects use a nested category structure such as `_projects/games/<project-name>
 
 ### 1. Registry File: `.makeprojects`
 
-A simple text file in the root listing enabled projects:
+A simple text file at `_projects/.makeprojects` lists enabled projects:
 
 ```text
 # Project Auto-Registration
 # Projects are organized by category
 games/cs-pathway:dev
+systems/gamebuilder:dev,website
 lessons/collision-mechanics
 systems/student-management
 ```
@@ -27,35 +28,23 @@ systems/student-management
 - Lines starting with `#` are comments
 - Blank lines ignored
 - Must have corresponding Makefile at path
-- Optional `:dev` suffix for auto-build in dev mode
+- Optional comma-separated tags after `:`; use no spaces in the tag list.
+  Tags match exactly and their order does not matter.
+- `dev` selects the default `make dev` projects. `website` selects additional
+  projects for `make website`. `business` and `education` are reserved for
+  future kit selection, with assignments still to be decided.
+- A project without tags remains registered for full builds.
 
 **Supported Structure:**
 
 - `_projects/<category>/<project-name>/Makefile` → registered as `<category>/<project-name>`
 
-### 2. Auto-Include in Makefile
+### 2. Project selection in the Makefile
 
-The Makefile reads `.makeprojects` and includes each project:
-
-```makefile
-###########################################
-# Project Auto-Registration
-###########################################
-
--include $(shell test -f .makeprojects && \
-         grep -v '^\#' .makeprojects | \
-         grep -v '^$$' | \
-         sed 's|^|_projects/|' | \
-         sed 's|$$|/Makefile|' || echo)
-```
-
-**What it does:**
-
-1. Checks if `.makeprojects` exists
-2. Filters out comments (#) and blank lines
-3. Prepends `_projects/` and appends `/Makefile`
-4. Resolves `category/project` to `_projects/category/project/Makefile`
-5. Uses `-include` (silent if file missing)
+The root Makefile reads the registry, selects projects by tag, and invokes
+each project's Makefile. It generates that Makefile from the shared template
+when needed. `make website` includes the normal dev set and the `website`
+set, plus OCS-in-a-Kit for the preview itself.
 
 ### 3. No Project-Specific Targets in Makefile
 
@@ -80,6 +69,7 @@ _projects/<category>/
    │   ├── page.md
    │   ├── include.html
    │   └── page.ipynb
+   ├── pages/                  # Optional standalone pages with explicit permalinks
    ├── js/                     # JavaScript source code
    ├── sass/                   # SCSS definitions; main.scss is the entry point
    ├── levels/                 # Optional OCS game engine code
@@ -98,6 +88,14 @@ Files under `notebooks/` are converted directly into posts under
 directory. The `index.md` and `index.ipynb` files represent the project index,
 so a project may provide at most one of them.
 
+By default, `index.md` is published as a dated post. For an application home
+page, map `index.md` in `distribution.json` to a standalone page such as
+`navigation/projects/<name>/index.md` and give it an explicit permalink. The
+template then skips the post copy. If an older post copy exists, it removes it
+only when it is untracked and identical to the source; otherwise the build stops
+so the differing file can be reviewed. Update `_config.yml` when the page is
+listed in the top navigation.
+
 One Python invocation handles a project's index, lesson, and navigation
 notebooks, with at most four conversion workers by default. A content-based
 cache in `.notebook-conversion-cache/` skips unchanged sources, invalidates when
@@ -113,8 +111,23 @@ notebooks, generated posts, or course-split files.
 
 ### Namespaced system distributions
 
-System projects may use `distribution.json` with the shared publisher to place
-each resource under a generic ignored project root:
+Without a manifest, the shared template publishes `js/`, `sass/`, standalone
+`pages/` and HTML includes in `navigation/` into their corresponding generic
+project roots. Standalone pages need explicit permalinks. The template's
+watcher updates these files as well.
+
+Use `distribution.json` with the shared publisher when a project needs other
+resources or exceptional destinations. It can place resources under these
+generic ignored project roots:
+
+Projects can set `"standard": true` in their manifest to publish entire
+`pages/`, `js/`, `sass/`, `_includes/`, and `data/` directories into the
+corresponding project roots below. The `files` array then lists only exceptions.
+The publisher tracks those directories in its checksum cache, so additions,
+deletions, watcher updates, and clean are handled without individual entries.
+This option is explicit because some existing projects use `data/` for JS or
+publish only selected files. Do not separately map a standard directory to the
+same destination.
 
 | Resource | Destination |
 | --- | --- |
@@ -132,8 +145,8 @@ Use explicit permalinks on standalone pages to preserve public routes without
 turning navigation into blog posts. Includes use `projects/<name>/<file>`;
 data is namespaced as `site.data.projects.<name>`. Jekyll loads nested plugins
 automatically. Reference nested layouts as `projects/<name>/<layout>`.
-These roots are manifest destinations, not automatic
-copies of every `data/` folder (some projects use `data/` for JavaScript).
+Without `"standard": true`, these roots do not imply automatic copies of every
+`data/` folder (some projects use `data/` for JavaScript).
 The shared template cleans all of these project directories, and
 `clean-removed-projects` handles them after a project is deleted.
 
@@ -141,8 +154,15 @@ The publisher's `.project-distribution-cache/<name>.json` records ownership and
 checksums. Keep the cache when changing destinations: the next publish removes
 obsolete outputs before recording the new paths. Do not delete caches to
 resolve ownership conflicts. Never hand-edit generated files or add per-project
-ignore rules for these roots. Examples: `systems/topics` and `systems/capstone`.
+ignore rules for these roots. A project that removes its manifest also releases
+its cached outputs on the next assets build. Examples: `systems/topics` and
+`systems/capstone`.
 Validate with `bundle exec ruby scripts/test_system_project_distribution.rb`.
+
+For an uncached legacy post, an individual file mapping can declare `"legacy":
+"_posts/projects/<name>/<dated-file>.md"`. Publication removes it only if it
+is untracked and identical to the mapped source; otherwise it stops for review.
+This is for migrating old generated pages, not for tracked or authored posts.
 
 ### CSA Curriculum Source Ownership
 
@@ -727,138 +747,3 @@ auto-watch-projects:
 
 REGISTERED_PROJECTS := $(shell grep -v '^\#' .makeprojects | grep -v '^$$')
 ```
-
-### Project Metadata
-
-### Required Metadata in `.makeprojects`
-
-The `.makeprojects` file now supports a minimal metadata format for each project:
-
-```text
-# Format: name[:yes]
-cs-pathway:yes
-quiz-game
-docs-only-project
-```
-
-- **name**: Project name (matches directory in `_projects/`)
-- **:yes** (optional): If present, project is included in `make dev` (regeneration/watch). If absent, project is not included in `make dev` by default.
-
-**Example:**
-
-```text
-# Only cs-pathway is included in make dev by default
-cs-pathway:yes
-quiz-game
-docs-only-project
-```
-
-**Rules:**
-
-- All projects must use this metadata format: `name` or `name:yes`
-- Only projects with `:yes` are included in the default `make dev` target
-- To add a project to `make dev`, append `:yes` to its line in `.makeprojects`
-- To remove a project from `make dev`, remove `:yes` from its line
-
-**Managing Inclusion in make dev:**
-
-- Edit `.makeprojects` and add or remove `:yes` for any project you want to auto-watch in `make dev`
-- Example command to enable dev/watch for a project:
-
-   ```bash
-   # Enable quiz-game for make dev
-   sed -i '' 's/^quiz-game$/quiz-game:yes/' .makeprojects
-   ```
-
-- Example command to disable:
-
-   ```bash
-   # Disable quiz-game from make dev
-   sed -i '' 's/^quiz-game:yes$/quiz-game/' .makeprojects
-   ```
-
-**Note:** The `make dev` target should be minimal by default. Only essential projects (e.g., `cs-pathway`) are included unless explicitly enabled.
-
-### Validation Target
-
-```makefile
-validate-projects:
- @echo "Validating registered projects..."
- @grep -v '^\#' .makeprojects | while read proj; do \
-  test -f _projects/$$proj/Makefile || echo "⚠️  $$proj missing Makefile"; \
-  test -f _projects/$$proj/README.md || echo "⚠️  $$proj missing README"; \
- done
-```
-
-## Summary
-
-**Old Way:**
-
-```makefile
-# In Makefile - hardcoded!
-include _projects/cs-pathway/Makefile
-include _projects/quiz-game/Makefile
-include _projects/another-game/Makefile
-
-dev:
- @make watch-cs-pathway &
- @make watch-quiz-game &
- @make watch-another-game &
-
-clean:
- @make cs-pathway-clean
- @make quiz-game-clean
- @make another-game-clean
-```
-
-**New Way:**
-
-```makefile
-# In Makefile - project-agnostic!
--include $(shell grep -v '^\#' .makeprojects | ...)
-
-# In .makeprojects
-```text
-# Format: name[:dev]
-cs-pathway:dev
-quiz-game
-docs-only-project
-```
-
-- **name**: Project name (matches directory in `_projects/`)
-- **:dev** (optional): If present, project is included in `make dev` (regeneration/watch). If absent, project is not included in `make dev` by default.
-
-**Example:**
-
-```text
-# Only cs-pathway is included in make dev by default
-cs-pathway:dev
-quiz-game
-docs-only-project
-```
-
-**Rules:**
-
-- All projects must use this metadata format: `name` or `name:dev`
-- Only projects with `:dev` are included in the default `make dev` target
-- To add a project to `make dev`, append `:dev` to its line in `.makeprojects`
-- To remove a project from `make dev`, remove `:dev` from its line
-
-**Managing Inclusion in make dev:**
-
-- Edit `.makeprojects` and add or remove `:dev` for any project you want to auto-watch in `make dev`
-- Example command to enable dev/watch for a project:
-
-   ```bash
-   # Enable quiz-game for make dev
-   sed -i '' 's/^quiz-game$/quiz-game:dev/' .makeprojects
-   ```
-
-- Example command to disable:
-
-   ```bash
-   # Disable quiz-game from make dev
-   sed -i '' 's/^quiz-game:dev$/quiz-game/' .makeprojects
-   ```
-
-**Note:** The `make dev` target should be minimal by default. Only essential projects (e.g., `cs-pathway`) are included unless explicitly enabled.

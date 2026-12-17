@@ -1,9 +1,9 @@
-// Starts every part of /profile (layouts/profile.html in this system) and keeps the
+// Starts every part of /profile (index.md in this system) and keeps the
 // identity card and the setup checklist at the top of the page in step with them.
-// `api` holds the shared helpers the layout imports with the site's baseurl
-// ({ pythonURI, javaURI, springEnabled, fetchOptions, putUpdate, postUpdate }), so these
-// modules only import each other, with ./ paths. springEnabled is false on a Flask-only
-// site, where the layout leaves out the Face ID and Gist cards.
+// `profile` (js/profile-backend.js) is what every part loads and saves through: a
+// FlaskProfile, or a SpringProfile on a site that runs Spring. The layout's starter builds
+// it, so these modules only import each other, with ./ paths. A Flask-only site has no
+// Face ID or Gist card.
 import { initAccountForm } from './profile-account.js';
 import { initClasses } from './profile-classes.js';
 import { initFaceRegistration } from './profile-face.js';
@@ -13,21 +13,21 @@ import { initialsOf, setupSteps } from './profile-model.js';
 
 const byId = id => document.getElementById(id);
 
-function renderIdentity(user) {
+function renderIdentity(user, coursesEnabled) {
     const name = user.name?.trim() || 'Your profile';
     byId('profileName').textContent = name;
     const avatar = byId('profileAvatar');
     avatar.textContent = initialsOf(user.name);
     avatar.title = name;
     byId('profileHandle').textContent = [user.uid && `@${user.uid}`, user.email].filter(Boolean).join(' · ');
-    byId('profileSchool').textContent = user.school || '';
+    if (coursesEnabled) byId('profileSchool').textContent = user.school || '';
 }
 
 // Returns update(partial): merge what one part of the page learned and redraw the list.
-function createSetupChecklist(list, springEnabled) {
+function createSetupChecklist(list, usesSpring, coursesEnabled) {
     const state = {};
     function render() {
-        list.replaceChildren(...setupSteps(state, { springEnabled }).map(step => {
+        list.replaceChildren(...setupSteps(state, { usesSpring, coursesEnabled }).map(step => {
             const item = document.createElement('li');
             const mark = document.createElement('span');
             mark.className = 'ocs__check';
@@ -71,32 +71,35 @@ function readCourses() {
     }
 }
 
-export function initProfilePage(api) {
-    const updateSetup = createSetupChecklist(byId('profileSetup'), api.springEnabled);
+export function initProfilePage({ profile, coursesEnabled = true }) {
+    const updateSetup = createSetupChecklist(byId('profileSetup'), profile.usesSpring, coursesEnabled);
     const report = part => error => console.error(`Error starting the ${part}:`, error);
 
     initAccountForm({
-        api,
+        profile,
         form: byId('profileSettingsForm'),
         saveButton: byId('saveChangesBtn'),
         status: byId('saveStatus'),
-        onSaved: renderIdentity,
+        coursesEnabled,
+        onSaved: user => renderIdentity(user, coursesEnabled),
     }).then(user => {
-        if (user) renderIdentity(user);
+        if (user) renderIdentity(user, coursesEnabled);
     }).catch(report('account form'));
 
-    initClasses({
-        api,
-        list: byId('classesContainer'),
-        form: byId('addClassForm'),
-        select: byId('addClassSelect'),
-        status: byId('classesStatus'),
-        courses: readCourses(),
-        onChange: classes => updateSetup({ classes }),
-    }).catch(report('classes'));
+    if (coursesEnabled) {
+        initClasses({
+            profile,
+            list: byId('classesContainer'),
+            form: byId('addClassForm'),
+            select: byId('addClassSelect'),
+            status: byId('classesStatus'),
+            courses: readCourses(),
+            onChange: classes => updateSetup({ classes }),
+        }).catch(report('classes'));
+    }
 
     initPersonas({
-        api,
+        profile,
         container: byId('personaSelectionContainer'),
         progress: byId('personaProgress'),
         editButton: byId('personaEditBtn'),
@@ -107,17 +110,17 @@ export function initProfilePage(api) {
     }).catch(report('personas'));
 
     initSkillCheckIn({
-        api,
+        profile,
         form: byId('skillSnapshotForm'),
         project: byId('snapshotProjectName'),
         status: byId('snapshotStatus'),
     });
 
     // Face ID and the Gist connection are saved in Spring.
-    if (!api.springEnabled) return;
+    if (!profile.usesSpring) return;
 
     initFaceRegistration({
-        api,
+        profile,
         pill: byId('regStatusText'),
         openButton: byId('openScannerBtn'),
         modal: byId('webcamOverlay'),

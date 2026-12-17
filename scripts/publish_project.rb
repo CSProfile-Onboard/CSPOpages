@@ -2,17 +2,35 @@ require "json"
 require "fileutils"
 require "digest"
 require "pathname"
+require "open3"
 
 module ProjectPublisher
-  DESTINATIONS = %w[_includes _layouts _plugins _data _posts navigation assets _sass].freeze
+  DESTINATIONS = %w[_includes _layouts _plugins _data _posts navigation assets images _sass].freeze
+  STANDARD_DIRECTORIES = {
+    "pages" => "navigation/projects", "js" => "assets/js/projects",
+    "sass" => "_sass/projects", "_includes" => "_includes/projects",
+    "data" => "_data/projects"
+  }.freeze
 
   def self.files(project, workspace)
     manifest = File.join(project, "distribution.json")
     return [] unless File.file?(manifest)
 
-    entries = JSON.parse(File.read(manifest)).fetch("files")
+    configuration = JSON.parse(File.read(manifest))
+    entries = configuration.fetch("files")
     raise "distribution.json files must be an array" unless entries.is_a?(Array)
 
+    standard = configuration.fetch("standard", false)
+    raise "distribution.json standard must be true or false" unless [true, false].include?(standard)
+
+    if standard
+      name = File.basename(project)
+      entries = entries + STANDARD_DIRECTORIES.filter_map do |source, destination|
+        next unless File.directory?(File.join(project, source))
+
+        { "source" => source, "destination" => "#{destination}/#{name}" }
+      end
+    end
     mappings = entries.flat_map do |entry|
       source = resolve(project, entry.fetch("source"))
       destination_path = entry.fetch("destination")
@@ -59,7 +77,9 @@ module ProjectPublisher
         overlap = JSON.parse(File.read(other_cache)).keys & current.keys
         raise "Distribution destinations already owned by #{other_cache}: #{overlap.join(', ')}" unless overlap.empty?
       end
+      legacy = legacy_outputs(project, workspace)
       remove_outputs(previous.reject { |path, _| current.key?(path) }, workspace)
+      legacy.each { |path| FileUtils.rm_f(path) }
       mappings.each do |source, destination|
         next if File.file?(destination) && File.binread(source) == File.binread(destination)
 
@@ -82,6 +102,30 @@ module ProjectPublisher
       puts digest.hexdigest
     else
       raise "Unknown publication action: #{action}"
+    end
+  end
+
+  def self.legacy_outputs(project, workspace)
+    manifest = File.join(project, "distribution.json")
+    return [] unless File.file?(manifest)
+
+    JSON.parse(File.read(manifest)).fetch("files").filter_map do |entry|
+      relative = entry["legacy"]
+      next unless relative
+
+      raise "Legacy output must be a post: #{relative}" unless relative.start_with?("_posts/")
+      source = resolve(project, entry.fetch("source"))
+      destination = resolve(workspace, relative)
+      validate_destination(workspace, destination)
+      next unless File.exist?(destination)
+
+      _, error, status = Open3.capture3("git", "-C", workspace, "ls-files", "--error-unmatch", "--", relative)
+      raise "Cannot check legacy output #{relative}: #{error}" unless [0, 1].include?(status.exitstatus)
+      unless status.exitstatus == 1 && File.file?(source) && File.file?(destination) &&
+             File.binread(source) == File.binread(destination)
+        raise "Refusing to remove tracked or modified legacy output: #{destination}"
+      end
+      destination
     end
   end
 

@@ -2,9 +2,17 @@
 layout: post
 title: Login Architecture
 description: How the sign-in, sign-up and logout pages and the navbar's signed-in state are built, what each part calls, and how it's tested.
+categories: [Systems]
 permalink: /systems/login/architecture/
 show_reading_time: false
 ---
+
+## View and data source
+
+Login presents sign-in, sign-up and logout pages and a site-wide navbar
+account menu. Session and account data come from Flask; when enabled, Spring
+also supplies its session and person data. The pages select backends using
+the shared site configuration.
 
 ## The system
 
@@ -42,7 +50,9 @@ and passes them to the module's start function.
 
 Each starter builds the session with `createSession(createBackends({ pythonURI, javaURI,
 fetchOptions, springEnabled }))`. That gives a `FlaskSession` on a Flask-only site and a
-`SpringSession` on a site with Spring.
+`SpringSession` on a site with Spring. Profile's page (`_projects/systems/profile/index.md`)
+also uses `createBackends`, to build its `FlaskProfile` or `SpringProfile`, so a change to
+`Backend` reaches `/profile` too.
 
 `/login` keeps its markup, which calls four functions by name (`loginBoth`,
 `showSignupForm`, `handleSignupSubmit`, and Google's `handleGoogleSignIn` callback), so
@@ -60,7 +70,7 @@ parsed answer.
 | Method | `FlaskSession` | `SpringSession` adds |
 |---|---|---|
 | `signUp(account)` | `POST /api/user`; rejects with Flask's message, or "Flask signup failed (status)" | then `POST /api/person/create`, except for a guest. `spring` in the result is a promise of `{ created, error }` that never rejects, so the page shows Flask's result first |
-| `signIn(uid, password)` | `POST /api/authenticate`; resolves Flask's answer, which says whether the student must re-verify | `POST /authenticate`, then `GET /api/person/get`, at the same time as Flask; `spring` is `false` when only Spring refused |
+| `signIn(uid, password)` | `POST /api/authenticate`; resolves Flask's answer, which says whether the student must re-verify | `POST /authenticate`, then `GET /api/person/get`, at the same time as Flask; `spring` is `false` when only Spring refused, and `springLock` is `{ seconds }` when Spring refused with 429 because of too many wrong passwords (`seconds` is `null` from a Spring that sends no `retryAfterSeconds`); `springTries` is `{ left, lockMinutes }` when Spring refused with 401 and said how many wrong passwords are left before the lock (`null` from an older Spring that answers only text); a Flask refusal carries the same `springLock` and `springTries`. The page shows the tries left before the lock, then shows the lock and counts it down on the Login button. When both accept and Flask's answer has a `role_attestation`, `POST /api/person/mentor/confirm` hands it to Spring (a refusal is only logged) |
 | `signOut()` | `DELETE /api/authenticate` | then `POST /api/logout` |
 | `currentUser()` | `GET /api/id`; `null` when nobody is signed in | |
 | `springSignedIn()` | | `GET /api/person/get`; `false` when Spring refuses, rejects when it can't be reached |
@@ -77,13 +87,12 @@ parsed answer.
 | Sign-up (`/login`) | `POST /api/user` | then `POST /api/person/create`, best effort |
 | School email re-verification (`/login`) | `POST /api/user/reverify` | |
 | Guest option (`/login`) | `GET /api/guest/window` | |
-| Navbar | `GET /api/id`, then `GET /api/user/class` | `GET /api/person/get` (the sign-in warning) and `GET /api/user/preferences` (the student's theme) |
+| Navbar | `GET /api/id`, then `GET /api/user/class` | `GET /api/person/get` (the sign-in warning), `GET /api/login-activity` (a ⚠️ linking to Profile → Security when there are failed sign-ins the student hasn't seen; skipped without Profile) and `GET /api/user/preferences` (the student's theme) |
 | Logout | `DELETE /api/authenticate` | then `POST /api/logout` |
 
-`/signup` and `/guestlogin` still keep their scripts inline, and they don't read
-`springEnabled` yet, so they call Spring even on a Flask-only site. `/signup` creates
-the account in Flask (`POST /api/user`), then Spring (`POST /api/person/create`), and
-`/guestlogin` creates a guest (`POST /api/user/guest`) and signs in to both backends.
+`/signup` and `/guestlogin` keep their scripts inline and read `springEnabled`.
+`/signup` creates the Flask account and, only when enabled, the Spring account.
+`/guestlogin` creates a Flask guest and signs in to Spring only when enabled.
 
 ## Changing `spring`
 

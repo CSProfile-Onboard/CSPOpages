@@ -53,6 +53,8 @@ import StationVerificationTrial from './StationVerificationTrial.js';
 import { javaURI, fetchOptions } from '@assets/js/api/config.js';
 import TrailPath from './TrailPath.js';
 import PathwayScoreboard from './PathwayScoreboard.js';
+import { profilePanelOptions, scoreboardOptions } from './PathwayHud.js';
+import Present from './Present.js';
 import MacSetupCheck from './MacSetupCheck.js';
 import SystemSetupCheck from './SystemSetupCheck.js';
 import ChatHelper from './ChatHelper.js';
@@ -60,6 +62,7 @@ import { buildChatProgress } from '../model/chatContext.js';
 import { sampleSpline, resolveCircle, clampToCorridor, roundedLoop } from '../model/splineBarriers.js';
 import { recordLevelRatio } from '../model/pathwayScores.js';
 import { stationLogosFor } from '../data/toolchainTrailLogos.js';
+import { stationBlocking } from '../model/stationOrder.js';
 import {
   STATION_STATUS,
   formatStationGlyph,
@@ -331,6 +334,7 @@ class GameLevelCsPath4Toolchain {
           ],
           linux: [
             { bold: 'Open a terminal: press Ctrl + Alt + T, or search for Terminal in your apps menu.', text: '𝗢𝗽𝗲𝗻 𝗮 𝘁𝗲𝗿𝗺𝗶𝗻𝗮𝗹: 𝗽𝗿𝗲𝘀𝘀 𝗖𝘁𝗿𝗹 + 𝗔𝗹𝘁 + 𝗧, 𝗼𝗿 𝘀𝗲𝗮𝗿𝗰𝗵 𝗳𝗼𝗿 𝗧𝗲𝗿𝗺𝗶𝗻𝗮𝗹 𝗶𝗻 𝘆𝗼𝘂𝗿 𝗮𝗽𝗽𝘀 𝗺𝗲𝗻𝘂.' },
+            { text: "Update your system before anything else. Enter your password when asked (nothing shows while you type it). The agent checks this:", commands: ["sudo apt update", "sudo apt upgrade -y"] },
             { text: "Go to your home folder:", commands: ["cd ~"] },
             { text: "Make a folder called opencs and go into it:", commands: ["mkdir -p opencs", "cd opencs"] },
             { text: "Clone the class repo into it. If git is missing, run sudo apt install git first:", commands: ["git clone https://github.com/Open-Coding-Society/pages.git"] },
@@ -591,6 +595,11 @@ class GameLevelCsPath4Toolchain {
     }
     this._stationById = Object.fromEntries(this.STATIONS.map((s) => [s.id, s]));
     this._nonBossOrder = this.STATIONS.filter((s) => !s.isBoss).map((s) => s.id);
+    // Order the stations must be completed in: the six in list order, then the boss.
+    this._completionOrder = [
+      ...this._nonBossOrder,
+      ...this.STATIONS.filter((s) => s.isBoss).map((s) => s.id),
+    ];
 
     // In-memory only: when each active station was first shown, used for the
     // client-side "stuck" fallback heuristic (see stationStatus.js).
@@ -808,63 +817,29 @@ class GameLevelCsPath4Toolchain {
     };
 
     /**
-     * Section: toast + zone alert (self-contained, same visual language as Level 1).
+     * Section: toast + zone alert, through the shared Present helper (the
+     * Identity Forge standard): the viewer's presentation host when embedded,
+     * floating overlays only standalone. The standalone interaction prompt
+     * keeps its bottom placement, away from the top-right scoreboard.
      */
-    const createNotificationStyle = (top, zIndex) => `
-      position: fixed; top: ${top}; right: 20px;
-      z-index: ${zIndex}; pointer-events: none;
-      background: ${uiTheme.background};
-      border: 2px solid ${uiTheme.borderColor};
-      color: ${uiTheme.accentColor};
-      font-family: "Courier New", monospace;
-      font-size: 13px;
-      padding: 10px 16px; border-radius: 8px; letter-spacing: 0.6px;
-      box-shadow: ${uiTheme.boxShadow};
-      width: min(360px, 32vw); text-align: left;
-    `;
-
-    this.showToast = function (message) {
-      if (message === 'Press E to interact') return;
-      const isActiveLevel = this.gameEnv?.currentLevel === this || this.gameEnv?.gameLevel === this;
-      if (!isActiveLevel) return;
-
-      if (this._toastEl?.parentNode) this._toastEl.parentNode.removeChild(this._toastEl);
-      if (this._toastTimer) clearTimeout(this._toastTimer);
-
-      const toast = document.createElement('div');
-      toast.style.cssText = createNotificationStyle('20px', 100020);
-      toast.textContent = message;
-      document.body.appendChild(toast);
-
-      this._toastEl = toast;
-      this._toastTimer = setTimeout(() => {
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-        if (this._toastEl === toast) this._toastEl = null;
-      }, 2200);
-    };
-
-    this.setZoneAlert = function (message) {
-      const isActiveLevel = this.gameEnv?.currentLevel === this || this.gameEnv?.gameLevel === this;
-      if (!isActiveLevel) return;
-      if (!this._zoneAlertEl) {
-        const zoneAlert = document.createElement('div');
-        zoneAlert.style.cssText = createNotificationStyle('auto', 100010);
-        // Keep the interaction prompt completely away from the top-right scoreboard.
-        zoneAlert.style.bottom = '16px';
-        zoneAlert.style.right = 'auto';
-        zoneAlert.style.left = '20px';
-        zoneAlert.style.width = 'min(360px, calc(100vw - 40px))';
-        zoneAlert.style.textAlign = 'center';
-        document.body.appendChild(zoneAlert);
-        this._zoneAlertEl = zoneAlert;
-      }
-      this._zoneAlertEl.textContent = message;
-    };
-
-    this.clearZoneAlert = function () {
-      if (this._zoneAlertEl?.parentNode) this._zoneAlertEl.parentNode.removeChild(this._zoneAlertEl);
-      this._zoneAlertEl = null;
-    };
+    this.present = new Present(this, {
+      toastDuration: 2200,
+      ignoreToasts: ['Press E to interact'],
+      isActiveLevel: () => this.gameEnv?.currentLevel === this || this.gameEnv?.gameLevel === this,
+      placements: {
+        alerts: {
+          top: 'auto',
+          bottom: '16px',
+          right: 'auto',
+          left: '20px',
+          width: 'min(360px, calc(100vw - 40px))',
+          textAlign: 'center',
+        },
+      },
+    });
+    this.showToast = (message) => this.present.toast(message);
+    this.setZoneAlert = (message) => this.present.alerts(message);
+    this.clearZoneAlert = () => this.present.clearAlerts();
 
     /**
      * Section: sidebar (PLAYER PROFILE carried over + new Toolchain Trail block).
@@ -925,11 +900,12 @@ class GameLevelCsPath4Toolchain {
         },
       ],
       theme: uiTheme,
+      ...profilePanelOptions(this.gameEnv),
     };
 
     this.profilePanelView = new StatusPanel(panelConfig);
     this.profilePanelView.render();
-    this.scoreboard = new PathwayScoreboard({ currentLevelKey: 'toolchain-trail', basePath: this.gameEnv.path, mountTo: hudMount });
+    this.scoreboard = new PathwayScoreboard({ currentLevelKey: 'toolchain-trail', basePath: this.gameEnv.path, mountTo: hudMount, ...scoreboardOptions(this.gameEnv) });
     this.scoreboard.show();
     // Mac setup agent trigger: only offered when macOS is the selected OS.
     this.macSetupCheck = new MacSetupCheck();
@@ -1080,13 +1056,16 @@ class GameLevelCsPath4Toolchain {
         return;
       }
 
+      // Strict order: a station stays locked until every station before it passes.
+      const blocking = this._stationById[this._blockingStationId(stationId)];
+      if (blocking) {
+        await this.showDialogue(`${station.icon} ${station.name}`, [
+          `🔒 Locked. Complete ${blocking.icon} ${blocking.name} before you can move on to ${station.name}.`,
+        ]);
+        return;
+      }
+
       const status = this.getStationStatus(stationId);
-
-      // Locked stations still show their instructions, flagged as preview-only,
-      // so the whole trail can be walked through. Nothing done here counts.
-      const previewOnly = status === STATION_STATUS.LOCKED;
-      const previewNote = previewOnly ? this._previewNote(station) : null;
-
       if (status === STATION_STATUS.COMPLETE) {
         await this.showDialogue(`${station.icon} ${station.name}`, [
           `${station.name} is already verified.`,
@@ -1107,16 +1086,8 @@ class GameLevelCsPath4Toolchain {
         os: this.selectedOS || 'linux',
         // If StationVerificationTrial supports it, it can call this with the
         // pasted output before onComplete and skip completion when it returns true.
-        onOutputSubmitted: (output) => (previewOnly ? true : this._handleTerminalOutput(station.id, output)),
+        onOutputSubmitted: (output) => this._handleTerminalOutput(station.id, output),
         onComplete: async ({ stationId: completedId, output }) => {
-          if (previewOnly) {
-            this._stationTrialOpen = false;
-            this._openTrialStationId = null;
-            this._previewStationId = null;
-            this._hidePreviewBanner();
-            this.showToast('Preview only. Finish the earlier stations to verify this one.');
-            return;
-          }
           this._stationTrialOpen = false;
           this._openTrialStationId = null;
           this._hidePanelFailureAlert();
@@ -1142,16 +1113,12 @@ class GameLevelCsPath4Toolchain {
           }
         },
         onClose: () => {
-          this._previewStationId = null;
-          this._hidePreviewBanner();
           this._stationTrialOpen = false;
           this._openTrialStationId = null;
           this._hidePanelFailureAlert();
         },
       });
-      this._previewStationId = previewOnly ? station.id : null;
       trial.start();
-      if (previewNote) this._showPreviewBanner(previewNote);
       // Reopening the failing station: show the in-panel alert right away.
       if (this.failureState) this._showPanelFailureAlert();
     };
@@ -1348,7 +1315,6 @@ class GameLevelCsPath4Toolchain {
     const checkText = (text, path) => {
       if (!text) return;
       if (path.some((n) => n?.id === PROFILE_PANEL_ID)) return;
-      if (this._previewStationId) return; // preview panels never charge a failure
       if (this._stationTrialOpen) this._lastPastedOutput = text;
       if (this.failureState) return; // already locked; clears on a clean verify
       const stationId = this._openTrialStationId || this._getActiveStationId();
@@ -1395,12 +1361,10 @@ class GameLevelCsPath4Toolchain {
    */
   update() {
     this._syncLogoBadges();
-    // Keep the padlocks glued to the stations and hide the banner while a
-    // station panel is open (so it doesn't cover the panel's controls).
-    if (this.failureState) {
-      this._syncLockOverlays();
-      this._positionFailureBanner();
-    }
+    // Keep the padlocks glued to the stations (hidden while a station panel
+    // is open, so they don't cover the panel's controls).
+    this._syncLockOverlays();
+    if (this.failureState) this._positionFailureBanner();
 
     const player = this.gameEnv?.gameObjects?.find((obj) => obj?.constructor?.name === 'Player' || obj?.constructor?.name === 'CsPathwayPlayer');
     if (player && this._barrierPolylines) this._applyBarriers(player);
@@ -1541,7 +1505,7 @@ class GameLevelCsPath4Toolchain {
     const out = [];
     ids.forEach((id) => {
       const el = document.getElementById(id);
-      if (!el) return;
+      if (!el || !container.contains(el)) return;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) return;
       const l = (r.left - origin.left) / screenScale - pad, t = (r.top - origin.top) / screenScale - pad;
@@ -1818,38 +1782,9 @@ class GameLevelCsPath4Toolchain {
     el.style.width = `${Math.max(220, Math.min(320, innerW * scale))}px`;
   }
 
-  /** Text for the preview banner: which station must be finished first. */
-  _previewNote(station) {
-    const firstId = this._nonBossOrder.find((id) => !this.completedStations.has(id));
-    const first = this._stationById[firstId];
-    const needed = first && first.id !== station.id
-      ? `${first.icon} ${first.name}`
-      : 'the earlier stations';
-    return `🔒 PREVIEW ONLY: finish ${needed} first. Nothing you do here counts.`;
-  }
-
-  _showPreviewBanner(message) {
-    this._hidePreviewBanner();
-    const el = document.createElement('div');
-    el.setAttribute('role', 'status');
-    el.textContent = message;
-    el.style.cssText = `
-      position: fixed; top: 24px; left: 50%; transform: translateX(-50%);
-      z-index: 2147483000; pointer-events: none;
-      width: min(460px, calc(100vw - 32px)); box-sizing: border-box;
-      background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
-      border: 2px solid #fef3c7; border-radius: 8px;
-      color: #1f1300; font-family: "Courier New", monospace;
-      font-size: 13px; font-weight: 900; line-height: 1.4; text-align: center;
-      padding: 10px 16px;
-    `;
-    document.body.appendChild(el);
-    this._previewBannerEl = el;
-  }
-
-  _hidePreviewBanner() {
-    this._previewBannerEl?.remove();
-    this._previewBannerEl = null;
+  /** Id of the earlier station that must pass before this one opens, or null. */
+  _blockingStationId(stationId) {
+    return stationBlocking(stationId, this._completionOrder, this.completedStations);
   }
 
   _hideFailureBanner() {
@@ -1997,37 +1932,37 @@ class GameLevelCsPath4Toolchain {
     this._sirenOsc = null;
   }
 
-  // Big red padlock drawn over every station except the one that failed.
-  _syncLockOverlays() {
+  // Which padlock a station shows, or null for none:
+  //   'failure' = big red padlock on every station except the one that failed;
+  //   'order'   = padlock on every station after the first one not yet passed.
+  _lockKindFor(stationId) {
     const failedId = this.failureState?.stationId;
-    if (!failedId) { this._removeLockOverlays(); return; }
+    if (failedId) return stationId === failedId ? null : 'failure';
+    return this._blockingStationId(stationId) ? 'order' : null;
+  }
+
+  _syncLockOverlays() {
     this._ensureFailureStyles();
     this._lockOverlays = this._lockOverlays || {};
     const objects = this.gameEnv?.gameObjects || [];
 
     this.STATIONS.forEach((station) => {
+      const kind = this._lockKindFor(station.id);
       let el = this._lockOverlays[station.id];
-      if (station.id === failedId) {
-        el?.remove();
+      const kindChanged = el && el.dataset.lockKind !== kind;
+      if (kindChanged) {
+        el.remove();
+        el = null;
         delete this._lockOverlays[station.id];
-        return;
       }
+      if (!kind) return;
+
       const obj = objects.find((o) => o?.spriteData?.id === station.id || o?.data?.id === station.id);
       const rect = obj?.canvas?.getBoundingClientRect();
       if (!rect || rect.width === 0) return;
 
       if (!el) {
-        el = document.createElement('div');
-        el.className = 'tt-lock-overlay';
-        el.textContent = '🔒';
-        el.style.cssText = `
-          position: fixed; z-index: 100005; pointer-events: none;
-          display: flex; align-items: center; justify-content: center;
-          border-radius: 50%; line-height: 1;
-          background: rgba(213,0,0,0.45); border: 4px solid #ff1744;
-          box-shadow: 0 0 24px 6px rgba(255,23,68,0.8);
-          transform: translate(-50%, -50%);
-        `;
+        el = this._createLockOverlay(kind);
         document.body.appendChild(el);
         this._lockOverlays[station.id] = el;
       }
@@ -2039,6 +1974,26 @@ class GameLevelCsPath4Toolchain {
       el.style.top = `${rect.top + rect.height / 2}px`;
       el.style.display = this._stationTrialOpen ? 'none' : 'flex';
     });
+  }
+
+  // Failure padlocks are red and throb; order padlocks are calm and dark.
+  _createLockOverlay(kind) {
+    const el = document.createElement('div');
+    el.dataset.lockKind = kind;
+    el.textContent = '🔒';
+    el.setAttribute('aria-hidden', 'true');
+    const look = kind === 'failure'
+      ? 'background: rgba(213,0,0,0.45); border: 4px solid #ff1744; box-shadow: 0 0 24px 6px rgba(255,23,68,0.8);'
+      : 'background: rgba(2,6,23,0.7); border: 3px solid #94a3b8; box-shadow: 0 0 12px 2px rgba(15,23,42,0.8);';
+    if (kind === 'failure') el.className = 'tt-lock-overlay';
+    el.style.cssText = `
+      position: fixed; z-index: 100005; pointer-events: none;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%; line-height: 1;
+      transform: translate(-50%, -50%);
+      ${look}
+    `;
+    return el;
   }
 
   _removeLockOverlays() {
@@ -2127,8 +2082,7 @@ class GameLevelCsPath4Toolchain {
     this._removeLogoBadges();
     if (this._onTerminalTextInput) document.removeEventListener('input', this._onTerminalTextInput, true);
     if (this._onTerminalPaste) document.removeEventListener('paste', this._onTerminalPaste, true);
-    this.clearZoneAlert?.();
-    if (this._toastEl?.parentNode) this._toastEl.parentNode.removeChild(this._toastEl);
+    this.present?.destroy();
     if (this.levelDialogueSystem) {
       if (typeof this.levelDialogueSystem.destroy === 'function') {
         this.levelDialogueSystem.destroy();
