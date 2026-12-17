@@ -129,7 +129,7 @@ class ToolchainDemoTest(unittest.TestCase):
         self.assertFalse((self.home / ".toolchain-demo" / "python").exists())
         self.assertIn("nothing", self.demo("status").stdout)
 
-    def test_restore_keeps_a_clone_made_during_the_demo(self):
+    def test_restore_keeps_a_demo_folder_that_is_not_a_git_clone(self):
         self.demo("hide", "terminal-town-gate")
         self.pages.mkdir(parents=True)
         (self.pages / "live.txt").write_text("cloned live")
@@ -137,9 +137,96 @@ class ToolchainDemoTest(unittest.TestCase):
         self.demo("restore")
 
         self.assertEqual((self.pages / "my-work.txt").read_text(), "unpushed work")
-        kept = list((self.home / "opencs").glob("pages-demo-*"))
+        kept = self.demo_clones_kept()
         self.assertEqual(len(kept), 1)
         self.assertEqual((kept[0] / "live.txt").read_text(), "cloned live")
+
+    def demo_clones_kept(self):
+        return list((self.home / "opencs").glob("pages-demo-*"))
+
+    def clone_live(self):
+        """Clone pages during the demo, the way the presenter does, from a stand-in remote."""
+        remote = self.home / "remote" / "pages.git"
+        if not remote.exists():
+            seed = self.home / "remote" / "seed"
+            seed.mkdir(parents=True)
+            self.git("-C", str(seed), "init", "-q")
+            (seed / "README.md").write_text("pages\n")
+            self.git("-C", str(seed), "add", "README.md")
+            self.git("-C", str(seed), "-c", "user.name=Seed", "-c", "user.email=seed@example.com", "commit", "-qm", "first")
+            self.git("clone", "-q", "--bare", str(seed), str(remote))
+        result = self.git("clone", "-q", str(remote), str(self.pages))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.pages / "README.md").exists())
+
+    def test_restore_deletes_a_clean_clone_made_during_the_demo(self):
+        self.demo("hide", "terminal-town-gate")
+        self.clone_live()
+
+        result = self.demo("restore")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.pages / "my-work.txt").read_text(), "unpushed work")
+        self.assertEqual(self.demo_clones_kept(), [])
+        self.assertIn("delete the clone made during the demo", result.stdout)
+
+    def test_repeated_demos_leave_no_clones_behind(self):
+        for _ in range(3):
+            self.demo("hide", "all")
+            self.clone_live()
+            self.demo("restore")
+
+        self.assertEqual(self.demo_clones_kept(), [])
+        self.assertEqual(sorted(p.name for p in (self.home / "opencs").iterdir()), ["pages"])
+        self.assertEqual((self.pages / "my-work.txt").read_text(), "unpushed work")
+
+    def test_restore_keeps_a_demo_clone_with_uncommitted_changes(self):
+        self.demo("hide", "terminal-town-gate")
+        self.clone_live()
+        (self.pages / "README.md").write_text("edited live\n")
+
+        result = self.demo("restore")
+
+        kept = self.demo_clones_kept()
+        self.assertEqual(len(kept), 1)
+        self.assertEqual((kept[0] / "README.md").read_text(), "edited live\n")
+        self.assertIn("not pushed", result.stdout)
+
+    def test_restore_keeps_a_demo_clone_with_unpushed_commits(self):
+        self.demo("hide", "terminal-town-gate")
+        self.clone_live()
+        (self.pages / "new.md").write_text("new\n")
+        self.git("-C", str(self.pages), "add", "new.md")
+        self.git("-C", str(self.pages), "commit", "-qm", "made live")
+
+        self.demo("restore")
+
+        kept = self.demo_clones_kept()
+        self.assertEqual(len(kept), 1)
+        self.assertTrue((kept[0] / "new.md").exists())
+
+    def test_restore_ignores_build_output_the_clone_ignores(self):
+        self.demo("hide", "terminal-town-gate")
+        self.clone_live()
+        (self.pages / ".gitignore").write_text("_site\n")
+        self.git("-C", str(self.pages), "add", ".gitignore")
+        self.git("-C", str(self.pages), "-c", "user.name=Seed", "-c", "user.email=seed@example.com", "commit", "-qm", "ignore build")
+        self.git("-C", str(self.pages), "push", "-q")
+        (self.pages / "_site").mkdir()
+        (self.pages / "_site" / "index.html").write_text("built\n")
+
+        self.demo("restore")
+
+        self.assertEqual(self.demo_clones_kept(), [])
+
+    def test_dry_run_restore_does_not_delete_the_demo_clone(self):
+        self.demo("hide", "terminal-town-gate")
+        self.clone_live()
+
+        result = self.demo("restore", "--dry-run")
+
+        self.assertIn("would delete the clone made during the demo", result.stdout)
+        self.assertTrue((self.pages / "README.md").exists())
 
     def test_shared_command_stays_hidden_until_both_stations_are_restored(self):
         self.demo("hide", "compiler-canyon-forge", "build-bridge")
