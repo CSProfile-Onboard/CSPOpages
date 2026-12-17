@@ -153,7 +153,6 @@ show_reading_time: false
         reverifyNeeded, staffMustVerify, reverify,
         SPRING_PASSWORD_RULES, meetsSpringPasswordRules, attachPasswordChecklist,
         baseurl,
-        profileEnabled: {% if site.profile_enabled == false %}false{% else %}true{% endif %},
     });
 </script>
 

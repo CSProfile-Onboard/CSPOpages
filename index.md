@@ -1,10 +1,14 @@
 ---
-layout: opencs
+layout: post
+feedback: true
 hide: true
 title: Open Coding Society
-description: Learn to code, build with others, and create projects that matter.
-permalink: /
-regenerate: true
+description: Redirect to Gamified Home Pilot.
 ---
 
-{% include projects/cs-pathway/ocs-home.html %}
+<script>
+  const destination = window.location.hostname === "vanshikak210.github.io"
+    ? "{{ site.baseurl }}/capstone/shoreline-volunteer/"
+    : "{{ site.baseurl }}/cs-pathway";
+  window.location.replace(destination);
+</script>

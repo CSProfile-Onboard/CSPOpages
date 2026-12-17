@@ -8,15 +8,12 @@ permalink: /gamebuilder/v2/
 <!-- markdownlint-disable MD033 MD010 MD012 -->
 <div class="ocs__gamebuilder-system ocs__container ocs__gamebuilder-workbench" data-gamebuilder-workbench data-base-url="{{ site.baseurl }}">
   <header class="ocs__gamebuilder-header">
-    {% include projects/gamebuilder/gamebuilder-menu.html %}
+    {% include projects/cs-pathway/cs-pathway-menu.html %}
   </header>
 
   <header class="ocs__gamebuilder-workbench-header">
     <h1>GameBuilder Workbench</h1>
-    <div class="ocs__gamebuilder-header-actions">
-      <button class="ocs__btn" type="button" data-action="start-tutorial">Tutorial</button>
-      <button class="ocs__btn" type="button" data-action="toggle-builder" aria-expanded="true" aria-controls="gamebuilder-builder-panel">Hide builder</button>
-    </div>
+    <button class="ocs__btn" type="button" data-action="toggle-builder" aria-expanded="true" aria-controls="gamebuilder-builder-panel">Hide builder</button>
   </header>
 
   <div class="ocs__gamebuilder-workspace" data-role="workspace">

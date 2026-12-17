@@ -63,7 +63,7 @@ show_reading_time: false
 </div>
 
 <script type="module">
-    import { login, pythonURI, javaURI, fetchOptions, springEnabled } from '{{site.baseurl}}/assets/js/api/config.js';
+    import { login, pythonURI, javaURI, fetchOptions } from '{{site.baseurl}}/assets/js/api/config.js';
     import { SPRING_PASSWORD_RULES, meetsSpringPasswordRules, attachPasswordChecklist } from '{{site.baseurl}}/assets/js/api/passwordRules.js';
 
     let signupFormData = {};
@@ -252,8 +252,8 @@ show_reading_time: false
 
     // Function to handle both Python and Java login simultaneously
     window.loginBoth = function () {
-    window.pythonLogin();
-    if (springEnabled) window.javaLogin();
+    pythonLogin();
+    javaLogin();  // Call Java login
 };
     // Function to handle Python login
     window.pythonLogin = function () {
@@ -272,7 +272,6 @@ show_reading_time: false
     }
     // Function to handle Java login
     window.javaLogin = function () {
-    if (!springEnabled) return;
     const loginURL = `${javaURI}/authenticate`;
     const databaseURL = `${javaURI}/api/person/get`;
     const userCredentials = JSON.stringify({
@@ -294,7 +293,7 @@ show_reading_time: false
         })
         .then(data => {
             console.log("Login successful!", data);
-            window.location.href = {% if site.profile_enabled == false %}'{{site.baseurl}}/'{% else %}'{{site.baseurl}}/profile'{% endif %};
+            window.location.href = '{{site.baseurl}}/profile';
             // Fetch database after login success using fetchOptions
             return fetch(databaseURL, fetchOptions);
         })
@@ -321,7 +320,7 @@ show_reading_time: false
                 return response.json();
             })
             .then(data => {
-                window.location.href = {% if site.profile_enabled == false %}'{{site.baseurl}}/'{% else %}'{{site.baseurl}}/profile'{% endif %};
+                window.location.href = '{{site.baseurl}}/profile';
             })
             .catch(error => {
                 document.getElementById("message").textContent = `Error: ${error.message}`;

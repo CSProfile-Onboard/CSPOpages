@@ -28,7 +28,7 @@ function normalizeDate(value) {
 const toClassPeriod = (periods = []) => periods.map((p) => `P${p}`).join(',');
 const fromClassPeriod = (value) => (String(value || '').match(/\d/g) || []);
 
-// /calendar reads priority from a "[Px]" title prefix, so events are
+// /student/calendar reads priority from a "[Px]" title prefix, so events are
 // stored as "[P2] 📅 Title" and unwrapped here for display.
 export function normalizeBackendEvent(raw) {
   const title = String(raw?.title || '');
@@ -67,10 +67,7 @@ export function createLiveCalendarStore({ course, javaURI, fetchOptions, sourceU
     const body = text ? (() => { try { return JSON.parse(text); } catch (_) { return text; } })() : null;
     if (!res.ok) {
       const reason = body?.message || body?.error || (typeof body === 'string' ? body : '');
-      const error = new Error(`Calendar ${init.method || 'GET'} ${path} failed (HTTP ${res.status}) ${reason}`.trim());
-      // A signed-out visitor gets 401 or 403; callers like the ticker treat that as nothing to show.
-      error.status = res.status;
-      throw error;
+      throw new Error(`Calendar ${init.method || 'GET'} ${path} failed (HTTP ${res.status}) ${reason}`.trim());
     }
     return body;
   }

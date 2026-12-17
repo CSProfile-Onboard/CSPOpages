@@ -64,15 +64,20 @@ function pickerGroup(section) {
     return group;
 }
 
-export async function initPersonas({ profile, container, progress, editButton, onChange }) {
+export async function initPersonas({ api, container, progress, editButton, onChange }) {
+    const { pythonURI, fetchOptions } = api;
     let personas = [];
     let selected = {};
     let editing = false;
 
     async function load() {
-        const [all, chosen] = await Promise.all([profile.personas(), profile.chosenPersonas()]);
-        personas = all;
-        selected = chosen;
+        const [allResponse, mineResponse] = await Promise.all([
+            fetch(`${pythonURI}/api/persona`, fetchOptions),
+            fetch(`${pythonURI}/api/user/personas`, fetchOptions),
+        ]);
+        if (!allResponse.ok) throw new Error(`the server answered ${allResponse.status}`);
+        personas = await allResponse.json();
+        selected = mineResponse.ok ? ((await mineResponse.json()).personas ?? {}) : {};
     }
 
     function render() {
@@ -96,7 +101,13 @@ export async function initPersonas({ profile, container, progress, editButton, o
         card.setAttribute('aria-busy', 'true');
         card.querySelector('.ocs__links')?.prepend(pill('Saving…', 'good'));
         try {
-            await profile.choosePersona(Number(card.dataset.personaId));
+            const response = await fetch(`${pythonURI}/api/user/persona`, {
+                ...fetchOptions,
+                method: 'POST',
+                body: JSON.stringify({ persona_id: Number(card.dataset.personaId) }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.message || `the server answered ${response.status}`);
             await load();
             render();
         } catch (error) {

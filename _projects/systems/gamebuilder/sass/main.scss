@@ -107,10 +107,7 @@
   font-size: 1.35rem;
 }
 
-.ocs__gamebuilder-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.ocs__gamebuilder-workbench-header .ocs__btn {
   margin-left: auto;
 }
 
@@ -646,6 +643,3 @@
     flex-wrap: wrap;
   }
 }
-
-@import "tutorial";
-@import "build-helper";

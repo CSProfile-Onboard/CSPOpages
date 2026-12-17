@@ -30,7 +30,7 @@ export function startFullPageLevel({ containerId, levelClass, path, stage }) {
   }
 
   // Same options the game runner passes, but sized to the stage or the whole window.
-  const game = Game.main({
+  return Game.main({
     path,
     gameContainer,
     gameLevelClasses: [levelClass],
@@ -39,7 +39,6 @@ export function startFullPageLevel({ containerId, levelClass, path, stage }) {
     disablePauseMenu: true,
     disableContainerAdjustment: true,
   }, GameControl);
-  return game;
 }
 
 // Scales the stage to the largest size that fits the window and centres it.

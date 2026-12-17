@@ -9,10 +9,7 @@ export function createDialog(modal, { onClose } = {}) {
   function open(opener) {
     returnFocus = opener || document.activeElement;
     modal.classList.remove('hidden');
-    // The first field marked data-focus that is showing; Close when every one is hidden, so focus never stays
-    // behind the modal.
-    const field = [...modal.querySelectorAll('[data-focus]')].find(element => !element.closest('.hidden'));
-    (field || modal.querySelector('[data-close]'))?.focus();
+    modal.querySelector('[data-focus]')?.focus();
   }
 
   function close() {
@@ -35,17 +32,19 @@ export function createDialog(modal, { onClose } = {}) {
   return { open, close, isOpen: () => !modal.classList.contains('hidden') };
 }
 
-// Saves a Blob as a download named `filename` (its last path part). The URL is let go a
-// minute later, not at once: Safari can still be reading a big file when click() returns.
-export function saveBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
+// Turns one entry from /api/groups/chat/{id}/files into a download. Lives here rather
+// than in group-dialogs.js because the Files dialog and the chat log (thread.js, where
+// a shared file appears as a line you can click) both need it.
+export function saveFile(file) {
+  const bytes = Uint8Array.from(atob(file.base64Data || ''), character => character.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes]));
   const link = document.createElement('a');
   link.href = url;
-  link.download = downloadName(filename);
+  link.download = downloadName(file.filename);
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 // Reads an image file and returns a data URL, downscaled so the long edge is at most

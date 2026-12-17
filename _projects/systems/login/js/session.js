@@ -99,53 +99,21 @@ export class SpringSession extends FlaskSession {
   }
 
   // Signs in to Flask and Spring at the same time. Rejects only when Flask refuses; spring is
-  // false when only Spring refused. When both accept, Spring is told what Flask knows about the
-  // account's roles (see #confirmRole). A Flask refusal carries springLock and springTries too
-  // (see #signInToSpring).
+  // false when only Spring refused.
   async signIn(uid, password) {
     const spring = this.#signInToSpring(uid, password);
-    let flask;
-    try {
-      ({ flask } = await super.signIn(uid, password));
-    } catch (error) {
-      ({ lock: error.springLock, tries: error.springTries } = await spring);
-      throw error;
-    }
-    const { signedIn, lock, tries } = await spring;
-    if (signedIn) await this.#confirmRole(flask);
-    return { flask, spring: signedIn, springLock: lock, springTries: tries };
+    const { flask } = await super.signIn(uid, password);
+    return { flask, spring: await spring };
   }
 
-  // Which mentors a Teacher or Admin has verified is kept in Flask, so Spring cannot see it. At sign-in
-  // Flask signs a short statement about the account (`role_attestation`); Spring checks the signature and
-  // gives the person ROLE_MENTOR, or takes it away. A refusal is only logged, so it never stops a sign-in:
-  // the person simply keeps the roles they had.
-  async #confirmRole(flaskAnswer) {
-    const attestation = flaskAnswer && flaskAnswer.role_attestation;
-    if (typeof attestation !== 'string' || attestation === '') return;  // Flask signed nothing (no shared secret)
-    try {
-      await this.spring.request('/api/person/mentor/confirm', { method: 'POST', body: { attestation } });
-    } catch (error) {
-      console.warn('Spring did not accept the role statement from Flask:', error.status);
-    }
-  }
-
-  // Resolves { signedIn, lock, tries }. lock is null unless Spring refused with 429 after too many
-  // wrong passwords; then it is { seconds }, the time left on the lock, or null when Spring did not
-  // say. tries is null unless Spring refused with 401 and said { left, lockMinutes }: the wrong
-  // passwords left before the lock and how long it lasts.
   async #signInToSpring(uid, password) {
     try {
       await this.spring.request('/authenticate', { method: 'POST', body: { uid, password } });
       await this.spring.request('/api/person/get');
-      return { signedIn: true, lock: null, tries: null };
+      return true;
     } catch (error) {
       console.error('Spring login failed:', error.message);
-      return {
-        signedIn: false,
-        lock: error.status === 429 ? springLock(error.body) : null,
-        tries: error.status === 401 ? springTries(error.body) : null,
-      };
+      return false;
     }
   }
 
@@ -187,20 +155,6 @@ function signUpRefused(status, answer) {
 function springErrorText(error) {
   if (error.status === 0) return 'Spring server unreachable';
   return isObject(error.body) && error.body.error ? error.body.error : `HTTP ${error.status}`;
-}
-
-// Spring's 429 from /authenticate is {"message", "retryAfterSeconds"}; an older Spring sends only text.
-function springLock(body) {
-  const seconds = isObject(body) ? Number(body.retryAfterSeconds) : NaN;
-  return { seconds: Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : null };
-}
-
-// Spring's 401 from /authenticate is {"message", "triesLeft", "lockMinutes"}; an older Spring sends only text.
-function springTries(body) {
-  const left = isObject(body) ? Number(body.triesLeft) : NaN;
-  const lockMinutes = isObject(body) ? Number(body.lockMinutes) : NaN;
-  if (!Number.isInteger(left) || left < 1) return null;
-  return { left, lockMinutes: Number.isFinite(lockMinutes) && lockMinutes > 0 ? lockMinutes : null };
 }
 
 function isObject(value) {

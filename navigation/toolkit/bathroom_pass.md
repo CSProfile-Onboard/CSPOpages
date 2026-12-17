@@ -1,18 +1,22 @@
 ---
-layout: opencsplus
+layout: aesthetihawk
 title: Bathroom Pass
 permalink: /student/bathroom_pass
 active_tab: bathroom_pass
-face_api: true
-toastify: true
 ---
+
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+</head>
 
 <div class="ocs__bathroompass-v2-page">
     <!-- Header Section -->
     <div class="ocs__bathroompass-v2-header">
-        <h2 class="ocs__bathroompass-v2-title">
+        <h1 class="ocs__bathroompass-v2-title">
             BATHROOM PASS
-        </h2>
+        </h1>
     </div>
 
     <div class="ocs__bathroompass-v2-grid">

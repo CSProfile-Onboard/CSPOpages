@@ -114,9 +114,12 @@ h2 {
   z-index: -100;
 }
 
-// No bare `header` rule here: this file is compiled into the site-wide stylesheet, and
-// `header { z-index: 1000 }` lifted every <header> on every page (card headers in flex
-// stacks) above ocs__modal dialogs. The site header has its own z-index in navbar.scss.
+header {
+  top: 0;
+  left: 0;
+  width: 100%;
+  z-index: 1000;
+}
 
 .fc-toolbar-title {
   color: var(--text) !important;

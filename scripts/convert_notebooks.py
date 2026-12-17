@@ -48,9 +48,10 @@ Examples:
 
 Real pair example (Cookie Clicker):
 - <!-- UI_RUNNER: How to Play panel | panel: cookie_intro_game, slot: left, layout: row, ratio: 20-80, gap: 1rem -->
-- // GAME_RUNNER: Cookie Clicker Mini Game with large cookie | autostart: true, hide_edit: true, panel: cookie_intro_game, slot: right, layout: row, ratio: 20-80, gap: 1rem, width: 100%, height: 520px
+- // GAME_RUNNER: Cookie Clicker Mini Game with large cookie | hide_edit: true, panel: cookie_intro_game, slot: right, layout: row, ratio: 20-80, gap: 1rem, width: 100%, height: 520px
 
 Runner options:
+- autostart: true|false  Auto-runs the game when the runner initializes. Default: false.
 - editor_height: <css-size> Editor height (or the UI_RUNNER source disclosure height).
 - output_height: <css-size> Output viewport height for every runner.
 - height: <css-size>        Legacy editor height for CODE/UI/PSEUDOCODE runners;
@@ -65,11 +66,8 @@ HTML code-runner specific options (%%html cells with a CODE_RUNNER comment):
 - Students edit plain HTML (no JavaScript strings), and Run renders it into the page.
 - height: <css-size>        Editor height. Default: 300px.
 - output_height: <css-size> Rendered output height. Default: the UI runner's 400px minimum.
-- Prefix an HTML line with <!-- NOTEBOOK_ONLY --> to omit it from the page runner's
-  editable code while keeping it in Jupyter and the notebook source disclosure.
 
 Game-runner specific options:
-- autostart: true|false  Auto-runs the game when the runner initializes. Default: false.
 - hide_edit, width, editor_height
 - height: <css-size>        Game canvas height. Default: 580px.
 - output_height: <css-size> Game canvas height, overriding legacy height.
@@ -242,8 +240,6 @@ class CodeRunner:
             if line.strip().startswith('%%'):
                 continue
             if pattern and re.match(pattern, line.strip(), re.IGNORECASE):
-                continue
-            if language == 'html' and line.lstrip().startswith('<!-- NOTEBOOK_ONLY -->'):
                 continue
             if language == 'java' and i == last_content_index:
                 if re.match(r'^\w+\.main\s*\(\s*null\s*\)\s*;?\s*$', line.strip()):

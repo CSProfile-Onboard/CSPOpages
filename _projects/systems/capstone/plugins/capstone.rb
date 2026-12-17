@@ -1,5 +1,3 @@
-require "set"
-
 # Builds the Capstone catalog from document front matter during the Jekyll build.
 #
 # This module validates which documents can appear in the catalog and prepares
@@ -10,49 +8,6 @@ require "set"
 # Methods declared with `self.` belong to the module (like Java static methods).
 # String-keyed Ruby hashes below represent named fields consumed by Liquid.
 module Capstone
-  # Keep existing image URLs when the project's images are published under
-  # images/projects/capstone. The first directory is the legacy image group.
-  class LegacyImage < Jekyll::StaticFile
-    def destination_rel_dir
-      @dir.sub(%r{\A/?images/projects/capstone}, "images")
-    end
-
-    def url
-      "/#{File.join(destination_rel_dir, name)}"
-    end
-  end
-
-  class LegacyVideo < LegacyImage
-    def destination_rel_dir
-      "assets"
-    end
-  end
-
-  class LegacyImagesGenerator < Jekyll::Generator
-    safe true
-
-    def generate(site)
-      images = site.static_files.select do |file|
-        file.relative_path.match?(%r{\A/images/projects/capstone/(capstone|jarvis|presence-system)/})
-      end
-      urls = site.static_files.map(&:url).to_set
-      images.each do |file|
-        directory = File.dirname(file.relative_path).sub(%r{\A/}, "")
-        aliases = [LegacyImage.new(site, site.source, directory, file.name)]
-        if file.relative_path == "/images/projects/capstone/capstone/capstoneguide.mp4"
-          aliases << LegacyVideo.new(site, site.source, directory, file.name)
-        end
-        aliases.each do |asset|
-          if urls.include?(asset.url)
-            raise Jekyll::Errors::FatalException, "Capstone legacy asset conflicts with #{asset.url}"
-          end
-          urls.add(asset.url)
-          site.static_files << asset
-        end
-      end
-    end
-  end
-
   # Allowed course codes. %w[...] creates an array of strings; freeze prevents edits.
   COURSES = %w[CSA CSP CSH CSSE].freeze
 
@@ -110,28 +65,11 @@ module Capstone
       unless description.nil? || description.is_a?(String)
         raise Jekyll::Errors::FatalException, "#{document.relative_path}: capstone project description must be text"
       end
-      %w[product_owner scrum_master].each do |field|
-        value = project[field]
-        unless value.nil? || (value.is_a?(String) && !value.strip.empty?)
-          raise Jekyll::Errors::FatalException, "#{document.relative_path}: capstone_project.#{field} must be non-empty text"
-        end
-      end
       image = project["image"] || document.data["image"]
       image_path = image.is_a?(String) && image.start_with?("/") && !image.start_with?("//")
       image_url = image.is_a?(String) && image.match?(%r{\Ahttps?://}i)
       unless image.nil? || image_path || image_url
         raise Jekyll::Errors::FatalException, "#{document.relative_path}: capstone project image must be a site path or HTTP(S) URL"
-      end
-      # The team chat include looks the group up by this exact name (capstone-team-chat.html). A class
-      # group (named for a course) is the whole class, and Spring never lets a mentor into one.
-      team_group = project["team_group"]
-      unless team_group.nil? || (team_group.is_a?(String) && !team_group.strip.empty?)
-        raise Jekyll::Errors::FatalException,
-              "#{document.relative_path}: capstone_project.team_group must be the team group's name in Messages"
-      end
-      if team_group.is_a?(String) && COURSES.include?(team_group.strip.upcase)
-        raise Jekyll::Errors::FatalException,
-              "#{document.relative_path}: capstone_project.team_group must be the team's own group, not the class group #{team_group.strip}"
       end
 
       {
@@ -212,13 +150,6 @@ module Capstone
     # Eligible to run in safe mode; run late, after higher-priority generators.
     safe true
     priority :lowest
-    VIEWER = {
-      "label" => "Capstone",
-      "item" => "project",
-      "home" => "/capstone/",
-      "activation_param" => "capstone_view",
-      "script" => "/assets/js/projects/capstone/viewer.js"
-    }.freeze
 
     # Populates the data read by the Capstone browser's Liquid template.
     #
@@ -234,26 +165,13 @@ module Capstone
     def generate(site)
       projects = Capstone.catalog(site)
       site.data["capstone_catalog"] = projects
-      games = site.posts.docs.select do |document|
-        document.data["game_directory"] == true && document.data["exclude_from_games"] != true
-      end
-      game_years = games.filter_map do |document|
+      game_years = site.posts.docs.filter_map do |document|
         year = document.data["school_year"].to_s
-        year unless year.empty?
+        year if document.data["game_directory"] == true &&
+                document.data["exclude_from_games"] != true && !year.empty?
       end
       site.data["capstone_years"] = (projects.map { |project| project["school_year"] } + game_years)
         .reject(&:empty?).uniq.sort.reverse
-      roots = (projects.map { |project| project["url"] } + games.map(&:url))
-        .map { |url| url.sub(%r{/+\z}, "") }.reject(&:empty?).uniq
-      (site.posts.docs + site.pages).each do |document|
-        path = document.url.sub(%r{/+\z}, "")
-        next unless roots.any? { |root| path == root || path.start_with?("#{root}/") }
-        existing = document.data["page_viewer"]
-        if existing && existing != VIEWER
-          raise Jekyll::Errors::FatalException, "#{document.relative_path}: page_viewer is already assigned"
-        end
-        document.data["page_viewer"] = VIEWER.dup
-      end
     end
   end
 end

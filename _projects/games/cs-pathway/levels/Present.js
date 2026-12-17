@@ -4,15 +4,10 @@
 class Present {
   constructor(level, options = {}) {
     this.level = level;
-    this.hud = level.gameEnv?.game?.environment?.pathwayHud;
     this.options = {
       toastDuration: Number(options.toastDuration || 2200),
       ignoreToasts: new Set(options.ignoreToasts || []),
       isActiveLevel: typeof options.isActiveLevel === 'function' ? options.isActiveLevel : () => true,
-      // Optional standalone style overrides per surface, e.g.
-      // { alerts: { top: 'auto', bottom: '16px' } } keeps a prompt away from
-      // other fixed overlays. Embedded hosts are unaffected.
-      placements: options.placements || {},
     };
 
     this.nodes = {
@@ -39,11 +34,6 @@ class Present {
   toast(msg = '') {
     // Toasts are transient and ignored when level is inactive.
     if (!msg || this.options.ignoreToasts.has(msg) || !this._isActiveLevel()) {
-      return null;
-    }
-
-    if (this.hud) {
-      this.hud.setMessage(msg);
       return null;
     }
 
@@ -74,10 +64,6 @@ class Present {
   }
 
   alerts(msg = '') {
-    if (this.hud) {
-      if (this._isActiveLevel()) this.hud.setHint(msg);
-      return null;
-    }
     return this._renderPersistent('alerts', msg);
   }
 
@@ -94,7 +80,6 @@ class Present {
   }
 
   clearAlerts() {
-    if (this.hud) this.hud.setHint('');
     this._removeNode('alerts');
   }
 
@@ -103,7 +88,6 @@ class Present {
   }
 
   destroy() {
-    if (this.hud) this.hud.setHint('');
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', this._boundViewportSync);
     }
@@ -133,37 +117,8 @@ class Present {
 
     const node = this.nodes[kind] || this._createNode(kind);
     node.innerHTML = msg;
-    // Panels wait for the level to clear them; the × lets a student dismiss one
-    // that a station flow forgot about.
-    if (kind === 'panel') {
-      node.appendChild(this._createDismissButton());
-    }
     this._styleContent(kind, node);
     return node;
-  }
-
-  _createDismissButton() {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = '×';
-    button.setAttribute('aria-label', 'Dismiss this message');
-    Object.assign(button.style, {
-      position: 'absolute',
-      top: '2px',
-      right: '4px',
-      // The panel itself ignores the pointer; only the × is clickable.
-      pointerEvents: 'auto',
-      cursor: 'pointer',
-      background: 'transparent',
-      border: 'none',
-      color: 'inherit',
-      font: 'inherit',
-      fontSize: '16px',
-      lineHeight: '1',
-      padding: '2px 4px',
-    });
-    button.addEventListener('click', () => this.clearPanel());
-    return button;
   }
 
   _createNode(kind) {
@@ -278,7 +233,6 @@ class Present {
       panel: {
         top: compact ? '132px' : '148px',
         zIndex: '1202',
-        paddingRight: '26px', // room for the × dismiss button
       },
       score: {
         top: 'auto',
@@ -291,7 +245,7 @@ class Present {
       },
     };
 
-    const styles = { ...base, ...(overridesByKind[kind] || {}), ...(this.options.placements[kind] || {}) };
+    const styles = { ...base, ...(overridesByKind[kind] || {}) };
     Object.assign(node.style, styles);
   }
 

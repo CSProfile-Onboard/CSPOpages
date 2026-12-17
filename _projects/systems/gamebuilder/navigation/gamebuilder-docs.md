@@ -9,7 +9,7 @@ hide: true
 toc: false
 ---
 
-{% include projects/gamebuilder/gamebuilder-menu.html %}
+{% include projects/cs-pathway/cs-pathway-menu.html %}
 
 ## GameBuilder Documentation
 

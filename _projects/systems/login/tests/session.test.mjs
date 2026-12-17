@@ -34,7 +34,7 @@ test('signIn reports a Spring-only failure', async () => {
   const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in' } });
   const spring = fakeBackend({ 'POST /authenticate': refuse(401) });
   const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.deepEqual(result, { flask: { message: 'signed in' }, spring: false, springLock: null, springTries: null });
+  assert.deepEqual(result, { flask: { message: 'signed in' }, spring: false });
   assert.deepEqual(spring.calls, ['POST /authenticate']);
 });
 
@@ -45,48 +45,13 @@ test('signIn signs in to Spring and reads the Spring account', async () => {
   assert.deepEqual(spring.calls, ['POST /authenticate', 'GET /api/person/get']);
 });
 
-test("signIn reports Spring's lock and the seconds left on it", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in' } });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(429, { message: 'Too many failed logins', retryAfterSeconds: 754 }) });
-  const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.deepEqual(result, { flask: { message: 'signed in' }, spring: false, springLock: { seconds: 754 }, springTries: null });
-});
-
-test("signIn reports the lock without a time when Spring's 429 is only text", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in' } });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(429, 'Too many failed logins for this account.') });
-  const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.deepEqual(result.springLock, { seconds: null });
-});
-
-test("a Flask refusal carries Spring's lock", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': refuse(401) });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(429, { retryAfterSeconds: 60 }) });
-  await assert.rejects(new SpringSession({ flask, spring }).signIn('adalovelace', 'wrong'),
-    (error) => error.status === 401 && error.springLock.seconds === 60);
-});
-
-test("a Flask refusal carries Spring's tries left before the lock", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': refuse(401) });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(401, { message: 'Authentication failed: INVALID_CREDENTIALS', triesLeft: 3, lockMinutes: 5 }) });
-  await assert.rejects(new SpringSession({ flask, spring }).signIn('adalovelace', 'wrong'),
-    (error) => error.springLock === null && error.springTries.left === 3 && error.springTries.lockMinutes === 5);
-});
-
-test("an older Spring's 401 is only text, so there are no tries to show", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': refuse(401) });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(401, 'Authentication failed: INVALID_CREDENTIALS') });
-  await assert.rejects(new SpringSession({ flask, spring }).signIn('adalovelace', 'wrong'),
-    (error) => error.springTries === null);
-});
-
 // Spring can accept the password and still not keep the browser signed in (its cookie dropped),
 // which the account read catches.
 test('signIn reports Spring as refused when the Spring account read fails', async () => {
   const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in' } });
   const spring = fakeBackend({ 'POST /authenticate': 'Authenticated', 'GET /api/person/get': refuse(401, null, 'GET', '/api/person/get') });
   const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.deepEqual(result, { flask: { message: 'signed in' }, spring: false, springLock: null, springTries: null });
+  assert.deepEqual(result, { flask: { message: 'signed in' }, spring: false });
 });
 
 test('sign-up and sign-in send the account and the credentials to both backends unchanged', async () => {
@@ -197,45 +162,4 @@ test('a guest gets no Spring account, even on a site with Spring', async () => {
 test('currentUser resolves null when Flask answers something other than a user', async () => {
   assert.equal(await new FlaskSession({ flask: fakeBackend({ 'GET /api/id': '<html>proxy page</html>' }) }).currentUser(), null);
   assert.equal(await new FlaskSession({ flask: fakeBackend({ 'GET /api/id': null }) }).currentUser(), null);
-});
-
-test("signIn hands Flask's signed role statement to Spring once both accept", async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in', role_attestation: 'signed.statement' } });
-  const spring = fakeBackend({ 'POST /authenticate': 'Authenticated', 'GET /api/person/get': { id: 42 } });
-  const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.equal(result.spring, true);
-  assert.deepEqual(spring.calls, ['POST /authenticate', 'GET /api/person/get', 'POST /api/person/mentor/confirm']);
-  assert.deepEqual(spring.bodies['POST /api/person/mentor/confirm'], { attestation: 'signed.statement' });
-});
-
-test('signIn sends no role statement when Flask signed nothing', async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { message: 'signed in' } });
-  const spring = fakeBackend({ 'POST /authenticate': 'Authenticated', 'GET /api/person/get': { id: 42 } });
-  await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.deepEqual(spring.calls, ['POST /authenticate', 'GET /api/person/get']);
-});
-
-test('signIn sends no role statement to a Spring that refused the sign-in', async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { role_attestation: 'signed.statement' } });
-  const spring = fakeBackend({ 'POST /authenticate': refuse(401) });
-  const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-  assert.equal(result.spring, false);
-  assert.deepEqual(spring.calls, ['POST /authenticate']);
-});
-
-test("a Spring refusal of the role statement does not stop the sign-in", async () => {
-  const warn = console.warn; console.warn = () => {};
-  try {
-    const flask = fakeBackend({ 'POST /api/authenticate': { role_attestation: 'forged' } });
-    const spring = fakeBackend({ 'POST /authenticate': 'Authenticated', 'GET /api/person/get': { id: 42 }, 'POST /api/person/mentor/confirm': refuse(403) });
-    const result = await new SpringSession({ flask, spring }).signIn('adalovelace', 'pw');
-    assert.equal(result.spring, true);
-  } finally { console.warn = warn; }
-});
-
-test('a Flask-only session never calls Spring with a role statement', async () => {
-  const flask = fakeBackend({ 'POST /api/authenticate': { role_attestation: 'signed.statement' } });
-  const session = new FlaskSession({ flask, spring: springMustNotBeCalled });
-  await session.signIn('adalovelace', 'pw');
-  assert.deepEqual(flask.calls, ['POST /api/authenticate']);
 });
